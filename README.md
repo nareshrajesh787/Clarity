@@ -1,78 +1,58 @@
-Clarity — AI-Powered Mental Health Reflection App
+# Clarity — AI-Powered Mental Health Reflection App  
+*A fast, natural way for teens to reflect, track emotions, and improve mental well-being.*
 
-A fast, natural way for teens to reflect, track emotions, and improve mental well-being.
+---
 
-🧠 Overview
+## 🧠 Overview
+**Clarity** is a mobile mental-wellness app that replaces long, traditional journaling with fast daily check-ins called **Echoes**.  
+Users take a quick photo or record a short reflection video, and Clarity’s AI analyzes their mood, stress, and emotional patterns to provide instant insights and long-term trends.
 
-Clarity is a mobile app designed to make self-reflection quick, natural, and accessible.
-Instead of long journals, users take simple daily check-ins called Echoes — short photos or videos that capture their mood in the moment.
+The goal is simple: make self-reflection natural, fast, and actually usable for high school students.
 
-Clarity uses AI analysis to read facial expressions, vocal tone, and language to detect emotional states, track trends, and generate personalized insights to help users improve their mental health over time.
+---
 
-✨ Key Features
-📸 Echoes — Daily Check-Ins
+## ✨ Key Features
 
-Morning snapshot & nightly reflection video
+### 📸 Echoes — Daily Check-Ins
+- Quick photo/video entries that capture your mood in the moment  
+- AI-driven emotion, tone, and text analysis  
+- Immediate insights on mood, energy, fatigue, stress, and more  
 
-Emotion detection from photo/video
+### 🔔 Smart Recommendations
+- Personalized tips based on your Echo patterns  
+- Sleep reminders, activity nudges, wellness prompts  
+- Generated using mood + behavior trends  
 
-Instant AI feedback on mood, energy, stress, and more
+### 📘 Flashbacks — Emotional Journal
+- Secure, on-device storage of your Echoes  
+- Scrollable feed (TikTok-style entries)  
+- View each day’s insights and breakdowns  
 
-🔔 Smart Recommendations
+### 📊 Analytics Dashboard
+- Visual trendlines for stress, happiness, calmness, etc.  
+- Weekly/monthly mood summaries  
+- Trigger + pattern detection  
 
-Personalized advice (sleep, activity, self-care prompts)
+---
 
-Tailored notifications based on Echo patterns
+## 🏗️ Tech Stack
 
-“You seem tired today — try unwinding earlier tonight”
+### **Mobile Frontend**
+- React Native (Expo)
+- Expo Camera API  
+- React Navigation  
+- AsyncStorage  
+- NativeWind (Tailwind-style styling)
 
-📘 Flashbacks — Emotional Journal
+### **Backend**
+- Node.js + Express  
+- Routes for uploading and analyzing Echoes  
+- Media handling pipeline  
+- Optional: Python microservice for heavy ML models
 
-Secure, on-device storage of past Echoes
-
-Scrollable TikTok-style feed
-
-Detailed view of each day’s analysis and insights
-
-📊 Analytics Dashboard
-
-Mood trends over days, weeks, and months
-
-Stress and happiness patterns
-
-Behavior correlations and triggers
-
-🏗️ Tech Stack
-Frontend (Mobile)
-
-React Native (Expo)
-
-Expo Camera API for capturing Echoes
-
-React Navigation
-
-AsyncStorage for local persistence
-
-NativeWind for styling
-
-Backend
-
-Node.js + Express
-
-Media upload handling
-
-API endpoints for Echo processing and logging
-
-Optional: Python microservice for heavier ML models
-
-AI Pipeline
-
-Facial Emotion Recognition
-
-Vocal Tone Analysis
-
-Natural Language Processing
-
-Surroundings/context detection
-
-Trend analysis based on past Echoes
+### **AI & Analysis**
+- Facial Emotion Recognition  
+- Vocal Tone Analysis  
+- NLP on reflection text  
+- Context/surroundings processing  
+- Trend modeling from previous Echoes  
