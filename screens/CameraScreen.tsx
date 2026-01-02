@@ -17,7 +17,9 @@ import { CameraView, CameraType, useCameraPermissions } from 'expo-camera';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@react-native-vector-icons/material-icons';
 import * as Haptics from 'expo-haptics';
+import { Video, VideoView } from 'expo-av';
 import ImageAnalysisService from '../services/ImageAnalysisService';
+import MultimodalAnalysisService from '../services/MultimodalAnalysisService';
 import JournalService from '../services/JournalService';
 
 const { width, height } = Dimensions.get('window');
@@ -37,12 +39,28 @@ export default function CameraScreen({ onLogout, onNavigateToCalendar, onNavigat
   const insets = useSafeAreaInsets();
   const [flashEnabled, setFlashEnabled] = useState(false);
   const [showGrid, setShowGrid] = useState(false);
+  const [captureMode, setCaptureMode] = useState<'photo' | 'video'>('photo');
+  const [isRecording, setIsRecording] = useState(false);
+  const [recordingTime, setRecordingTime] = useState(0);
   const [capturedPhoto, setCapturedPhoto] = useState<string | null>(null);
+  const [capturedVideo, setCapturedVideo] = useState<string | null>(null);
   const [showPreview, setShowPreview] = useState(false);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [analysisResult, setAnalysisResult] = useState<any>(null);
   const [detailedAnalysisResult, setDetailedAnalysisResult] = useState<any>(null);
+  const [multimodalAnalysis, setMultimodalAnalysis] = useState<any>(null);
+  const [cameraReady, setCameraReady] = useState(false);
+  const recordingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  // Cleanup timer on unmount
+  useEffect(() => {
+    return () => {
+      if (recordingTimerRef.current) {
+        clearInterval(recordingTimerRef.current);
+      }
+    };
+  }, []);
 
   const takePicture = async () => {
     if (cameraRef.current) {
@@ -56,6 +74,7 @@ export default function CameraScreen({ onLogout, onNavigateToCalendar, onNavigat
         });
         
         setCapturedPhoto(photo.uri);
+        setCapturedVideo(null);
         setShowPreview(true);
         
         // Start image analysis
@@ -70,13 +89,11 @@ export default function CameraScreen({ onLogout, onNavigateToCalendar, onNavigat
             const detailedAnalysis = await ImageAnalysisService.analyzeImage(photo.uri, 'detailed');
             setDetailedAnalysisResult(detailedAnalysis);
           } catch (detailedError) {
-            console.error('Detailed analysis failed:', detailedError);
-            // Continue with just quick analysis
+            // Continue with just quick analysis if detailed fails
             setDetailedAnalysisResult(null);
           }
         } catch (error) {
-          console.error('Analysis failed:', error);
-          // Continue without analysis
+          // Continue without analysis if both fail
           setAnalysisResult(null);
           setDetailedAnalysisResult(null);
         } finally {
@@ -85,10 +102,108 @@ export default function CameraScreen({ onLogout, onNavigateToCalendar, onNavigat
       } catch (error) {
         Alert.alert('Error', 'Failed to take picture');
       }
-    } else {
-      // Haptic feedback for fallback
+    }
+  };
+
+  const startRecording = async () => {
+    if (!cameraRef.current) {
+      Alert.alert('Error', 'Camera not ready');
+      return;
+    }
+
+    if (!cameraReady) {
+      Alert.alert('Please wait', 'Camera is still initializing. Please wait a moment and try again.');
+      return;
+    }
+
+    try {
+      setIsRecording(true);
+      setRecordingTime(0);
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-      Alert.alert('📸 Photo Captured!', 'Your journal entry has been saved!');
+      
+      // Start recording timer
+      recordingTimerRef.current = setInterval(() => {
+        setRecordingTime(prev => {
+          if (prev >= 60) {
+            // Auto-stop at 60 seconds
+            stopRecording();
+            return 60;
+          }
+          return prev + 1;
+        });
+      }, 1000) as any;
+      
+      // Start recording - recordAsync returns a promise that resolves when recording stops
+      const video = await cameraRef.current.recordAsync({
+        maxDuration: 60, // Max 60 seconds
+        quality: '720p',
+      });
+      
+      if (!video || !video.uri) {
+        throw new Error('Recording failed - no video URI');
+      }
+
+      setCapturedVideo(video.uri);
+      setCapturedPhoto(null);
+      setShowPreview(true);
+      setIsRecording(false);
+      
+      if (recordingTimerRef.current) {
+        clearInterval(recordingTimerRef.current);
+        recordingTimerRef.current = null;
+      }
+      
+      // Start multimodal analysis for video
+      setIsAnalyzing(true);
+      try {
+        // Use multimodal analysis which can handle video
+        const multimodal = await MultimodalAnalysisService.analyzeMultimodal(
+          video.uri, // Video URI (Gemini can analyze video)
+          video.uri, // Audio from video
+          undefined // No text notes yet
+        );
+        setMultimodalAnalysis(multimodal);
+        setAnalysisResult(multimodal.imageAnalysis);
+        setDetailedAnalysisResult(multimodal.imageAnalysis);
+      } catch (error) {
+        // Fallback to image-only analysis
+        setAnalysisResult(null);
+        setDetailedAnalysisResult(null);
+        setMultimodalAnalysis(null);
+      } finally {
+        setIsAnalyzing(false);
+      }
+    } catch (error: any) {
+      setIsRecording(false);
+      if (recordingTimerRef.current) {
+        clearInterval(recordingTimerRef.current);
+        recordingTimerRef.current = null;
+      }
+      const errorMessage = error?.message || 'Failed to record video. Please check camera and microphone permissions.';
+      Alert.alert('Error', errorMessage);
+      console.error('Video recording error:', error);
+    }
+  };
+
+  const stopRecording = async () => {
+    if (cameraRef.current && isRecording) {
+      try {
+        cameraRef.current.stopRecording();
+        setIsRecording(false);
+        if (recordingTimerRef.current) {
+          clearInterval(recordingTimerRef.current);
+          recordingTimerRef.current = null;
+        }
+        // Note: The video will be available in the startRecording promise resolution
+      } catch (error: any) {
+        setIsRecording(false);
+        if (recordingTimerRef.current) {
+          clearInterval(recordingTimerRef.current);
+          recordingTimerRef.current = null;
+        }
+        Alert.alert('Error', 'Failed to stop recording');
+        console.error('Stop recording error:', error);
+      }
     }
   };
 
@@ -99,38 +214,51 @@ export default function CameraScreen({ onLogout, onNavigateToCalendar, onNavigat
       setIsSaving(true);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       
-      if (capturedPhoto && analysisResult && detailedAnalysisResult) {
-        // Debug logging for analysis data
-        console.log('Saving with detailed analysis:', {
-          analysisResult,
-          detailedAnalysisResult,
-          recommendations: detailedAnalysisResult.recommendations,
-          detailedInsights: detailedAnalysisResult.detailedInsights,
-          charts: detailedAnalysisResult.charts,
-          analysisSummary: detailedAnalysisResult.analysisSummary
-        });
+      const mediaUri = capturedPhoto || capturedVideo;
+      if (mediaUri && (analysisResult || multimodalAnalysis)) {
         
-        // Save to database with both quick and detailed analysis results
+        // Use multimodal analysis if available, otherwise fall back to image analysis
+        const analysis = multimodalAnalysis || detailedAnalysisResult || analysisResult;
+        const isMultimodal = !!multimodalAnalysis;
+        
+        // Save to database with analysis results
         await JournalService.createEntry({
-          photoUri: capturedPhoto,
-          mood: analysisResult.primaryEmotion,
-          emotions: [analysisResult.primaryEmotion],
-          primaryEmotion: detailedAnalysisResult.primaryEmotion || analysisResult.primaryEmotion,
-          secondaryEmotion: detailedAnalysisResult.secondaryEmotion || 'calm',
-          intensity: analysisResult.intensity,
-          insights: [analysisResult.quickInsight],
-          tips: detailedAnalysisResult.recommendations?.immediate || ['Take a moment to reflect'],
-          confidence: analysisResult.confidence,
-          facialAnalysis: detailedAnalysisResult.detailedInsights?.facialAnalysis || 'Natural facial expressions detected',
-          moodFactors: detailedAnalysisResult.detailedInsights?.environmentalFactors || 'Environment appears positive',
-          wellnessIndicators: detailedAnalysisResult.detailedInsights?.wellnessIndicators || 'Good overall wellness',
-          recommendations: detailedAnalysisResult.recommendations || { immediate: ['Take a moment to reflect'], longTerm: ['Continue practicing mindfulness'], activities: ['Engage in mindful activities'] },
-          quickInsight: analysisResult.quickInsight,
-          detailedInsights: detailedAnalysisResult.detailedInsights || {},
-          moodTrends: detailedAnalysisResult.moodTrends || {},
-          chartData: detailedAnalysisResult.charts || {},
-          analysisSummary: detailedAnalysisResult.analysisSummary,
-          additionalData: detailedAnalysisResult.additionalData || {},
+          photoUri: capturedPhoto || undefined,
+          videoUri: capturedVideo || undefined,
+          mood: analysis.primaryEmotion || analysisResult?.primaryEmotion,
+          emotions: [analysis.primaryEmotion || analysisResult?.primaryEmotion],
+          primaryEmotion: analysis.primaryEmotion || analysisResult?.primaryEmotion,
+          secondaryEmotion: analysis.secondaryEmotion || 'calm',
+          intensity: analysis.intensity || analysisResult?.intensity,
+          insights: isMultimodal 
+            ? [multimodalAnalysis.combinedInsights.emotionalState]
+            : [analysisResult?.quickInsight || 'Capturing a moment in time'],
+          tips: isMultimodal
+            ? multimodalAnalysis.combinedInsights.recommendations
+            : (analysis.recommendations?.immediate || ['Take a moment to reflect']),
+          confidence: analysis.confidence || analysisResult?.confidence,
+          facialAnalysis: analysis.detailedInsights?.facialAnalysis || 'Natural facial expressions detected',
+          moodFactors: analysis.detailedInsights?.environmentalFactors || 'Environment appears positive',
+          wellnessIndicators: isMultimodal
+            ? `Wellness score: ${multimodalAnalysis.combinedInsights.wellnessScore}/10`
+            : (analysis.detailedInsights?.wellnessIndicators || 'Good overall wellness'),
+          recommendations: isMultimodal
+            ? { immediate: multimodalAnalysis.combinedInsights.recommendations, longTerm: [], activities: [] }
+            : (analysis.recommendations || { immediate: ['Take a moment to reflect'], longTerm: ['Continue practicing mindfulness'], activities: ['Engage in mindful activities'] }),
+          quickInsight: analysisResult?.quickInsight || multimodalAnalysis?.combinedInsights.emotionalState,
+          detailedInsights: analysis.detailedInsights || {},
+          moodTrends: analysis.moodTrends || {},
+          chartData: analysis.charts || {},
+          analysisSummary: isMultimodal
+            ? multimodalAnalysis.combinedInsights.emotionalState
+            : (analysis.analysisSummary || 'Analysis complete'),
+          additionalData: {
+            ...(analysis.additionalData || {}),
+            isVideo: !!capturedVideo,
+            isMultimodal,
+            audioAnalysis: multimodalAnalysis?.audioAnalysis,
+            textAnalysis: multimodalAnalysis?.textAnalysis,
+          },
         });
         
         Alert.alert('✅ Saved!', `Your mood (${analysisResult.primaryEmotion}) has been analyzed and saved!`);
@@ -175,11 +303,13 @@ export default function CameraScreen({ onLogout, onNavigateToCalendar, onNavigat
       
       setShowPreview(false);
       setCapturedPhoto(null);
+      setCapturedVideo(null);
       setAnalysisResult(null);
       setDetailedAnalysisResult(null);
+      setMultimodalAnalysis(null);
+      setRecordingTime(0);
     } catch (error) {
-      console.error('Error saving entry:', error);
-      Alert.alert('Error', 'Failed to save journal entry');
+      Alert.alert('Error', 'Failed to save journal entry. Please try again.');
     } finally {
       setIsSaving(false);
     }
@@ -189,6 +319,11 @@ export default function CameraScreen({ onLogout, onNavigateToCalendar, onNavigat
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     setShowPreview(false);
     setCapturedPhoto(null);
+    setCapturedVideo(null);
+    setAnalysisResult(null);
+    setDetailedAnalysisResult(null);
+    setMultimodalAnalysis(null);
+    setRecordingTime(0);
   };
 
   const toggleFlash = () => {
@@ -229,15 +364,25 @@ export default function CameraScreen({ onLogout, onNavigateToCalendar, onNavigat
     );
   }
 
-  // Photo Preview Screen
-  if (showPreview && capturedPhoto) {
+  // Preview Screen (Photo or Video)
+  if (showPreview && (capturedPhoto || capturedVideo)) {
     return (
       <View style={styles.container}>
         <StatusBar barStyle="light-content" backgroundColor="transparent" translucent />
         
-        {/* Photo Preview */}
+        {/* Preview */}
         <View style={styles.previewContainer}>
-          <Image source={{ uri: capturedPhoto }} style={styles.previewImage} />
+          {capturedPhoto ? (
+            <Image source={{ uri: capturedPhoto }} style={styles.previewImage} />
+          ) : capturedVideo ? (
+            <VideoView
+              source={{ uri: capturedVideo }}
+              style={styles.previewVideo}
+              useNativeControls
+              shouldPlay={false}
+              contentFit="contain"
+            />
+          ) : null}
           
           {/* Date/Time Stamp */}
           <View style={styles.timestampContainer}>
@@ -349,6 +494,12 @@ export default function CameraScreen({ onLogout, onNavigateToCalendar, onNavigat
           style={styles.cameraPreview}
           facing={cameraType}
           ref={cameraRef}
+          onCameraReady={() => {
+            setCameraReady(true);
+          }}
+          onCameraReady={() => {
+            setCameraReady(true);
+          }}
         />
         
         {/* Overlay Controls */}
@@ -384,11 +535,49 @@ export default function CameraScreen({ onLogout, onNavigateToCalendar, onNavigat
           )}
         </View>
 
-        {/* Photo Capture Button */}
-        <View style={styles.captureContainer}>
-          <TouchableOpacity style={styles.captureButton} onPress={takePicture}>
-            <View style={styles.captureInner} />
+        {/* Mode Toggle */}
+        <View style={styles.modeToggleContainer}>
+          <TouchableOpacity
+            style={[styles.modeButton, captureMode === 'photo' && styles.modeButtonActive]}
+            onPress={() => setCaptureMode('photo')}
+          >
+            <MaterialIcons name="photo-camera" size={20} color={captureMode === 'photo' ? '#8B5CF6' : '#8E8E93'} />
+            <Text style={[styles.modeText, captureMode === 'photo' && styles.modeTextActive]}>Photo</Text>
           </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.modeButton, captureMode === 'video' && styles.modeButtonActive]}
+            onPress={() => setCaptureMode('video')}
+          >
+            <MaterialIcons name="videocam" size={20} color={captureMode === 'video' ? '#8B5CF6' : '#8E8E93'} />
+            <Text style={[styles.modeText, captureMode === 'video' && styles.modeTextActive]}>Video</Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* Capture Button */}
+        <View style={styles.captureContainer}>
+          {captureMode === 'photo' ? (
+            <TouchableOpacity style={styles.captureButton} onPress={takePicture}>
+              <View style={styles.captureInner} />
+            </TouchableOpacity>
+          ) : (
+            <View style={styles.videoCaptureContainer}>
+              {isRecording ? (
+                <>
+                  <View style={styles.recordingIndicator}>
+                    <View style={styles.recordingDot} />
+                    <Text style={styles.recordingTime}>{recordingTime}s</Text>
+                  </View>
+                  <TouchableOpacity style={[styles.captureButton, styles.stopButton]} onPress={stopRecording}>
+                    <View style={[styles.captureInner, styles.stopInner]} />
+                  </TouchableOpacity>
+                </>
+              ) : (
+                <TouchableOpacity style={styles.captureButton} onPress={startRecording}>
+                  <View style={styles.captureInner} />
+                </TouchableOpacity>
+              )}
+            </View>
+          )}
         </View>
 
         {/* Mobile Taskbar */}
@@ -800,5 +989,73 @@ const styles = StyleSheet.create({
     color: '#8B5CF6',
     fontSize: 16,
     fontWeight: '600',
+  },
+  modeToggleContainer: {
+    position: 'absolute',
+    bottom: 200,
+    left: 0,
+    right: 0,
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 20,
+  },
+  modeButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    borderRadius: 20,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    borderWidth: 1,
+    borderColor: '#3A3A3C',
+  },
+  modeButtonActive: {
+    backgroundColor: 'rgba(139, 92, 246, 0.3)',
+    borderColor: '#8B5CF6',
+  },
+  modeText: {
+    color: '#8E8E93',
+    fontSize: 14,
+    fontWeight: '500',
+    marginLeft: 6,
+  },
+  modeTextActive: {
+    color: '#8B5CF6',
+  },
+  videoCaptureContainer: {
+    alignItems: 'center',
+  },
+  recordingIndicator: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(239, 68, 68, 0.8)',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 20,
+    marginBottom: 10,
+  },
+  recordingDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#fff',
+    marginRight: 6,
+  },
+  recordingTime: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  stopButton: {
+    borderColor: '#EF4444',
+  },
+  stopInner: {
+    backgroundColor: '#EF4444',
+    borderColor: '#EF4444',
+  },
+  previewVideo: {
+    flex: 1,
+    width: '100%',
   },
 });

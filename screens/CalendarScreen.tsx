@@ -24,14 +24,20 @@ const getFilename = (filePath: string) => {
 
 // Helper function to get emoji for mood
 const getMoodEmoji = (mood: string) => {
+  if (!mood) return '😊';
   const emojiMap: { [key: string]: string } = {
     'Happy': '😊', 'Sad': '😢', 'Excited': '🤩', 'Calm': '😌', 'Anxious': '😰',
     'Confident': '😎', 'Thoughtful': '🤔', 'Grateful': '🙏', 'Frustrated': '😤',
     'Peaceful': '😇', 'Energetic': '⚡', 'Melancholy': '😔', 'Optimistic': '😄',
     'Worried': '😟', 'Content': '😊', 'Angry': '😠', 'Hopeful': '🌟',
-    'Lonely': '😞', 'Proud': '🦁', 'Overwhelmed': '😵', 'Neutral': '😐'
+    'Lonely': '😞', 'Proud': '🦁', 'Overwhelmed': '😵', 'Neutral': '😐',
+    'happy': '😊', 'sad': '😢', 'excited': '🤩', 'calm': '😌', 'anxious': '😰',
+    'confident': '😎', 'thoughtful': '🤔', 'grateful': '🙏', 'frustrated': '😤',
+    'peaceful': '😇', 'energetic': '⚡', 'melancholy': '😔', 'optimistic': '😄',
+    'worried': '😟', 'content': '😊', 'angry': '😠', 'hopeful': '🌟',
+    'lonely': '😞', 'proud': '🦁', 'overwhelmed': '😵', 'neutral': '😐',
   };
-  return emojiMap[mood] || '😊';
+  return emojiMap[mood] || emojiMap[mood.toLowerCase()] || '😊';
 };
 
 interface CalendarScreenProps {
@@ -93,33 +99,21 @@ export default function CalendarScreen({ onBack, onNavigateToCamera, onNavigateT
       const response = await JournalService.getEntries();
       const formattedEntries = (response.entries || []).map((entry: any) => {
         const photoUrl = entry.photoPath ? `https://cong.adiavi.com/uploads/${getFilename(entry.photoPath)}` : null;
-        console.log('Photo URL for entry', entry.id, ':', photoUrl);
-        
-        // Debug logging for analysis data
-        console.log('Raw entry data for', entry.id, ':', {
-          mood: entry.mood,
-          primary_emotion: entry.primary_emotion,
-          secondary_emotion: entry.secondary_emotion,
-          recommendations: entry.recommendations,
-          detailed_insights: entry.detailed_insights,
-          chart_data: entry.chart_data,
-          mood_trends: entry.mood_trends,
-          analysis_summary: entry.analysis_summary
-        });
         
         return {
           id: entry.id,
           date: new Date(entry.created_at).toLocaleDateString(),
           time: new Date(entry.created_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}),
           mood: entry.mood || entry.primary_emotion || 'Unknown',
-          emoji: getMoodEmoji(entry.mood || entry.primary_emotion || 'Unknown'),
+          emoji: getMoodEmoji(entry.mood || entry.primary_emotion || 'Neutral'),
           photo: photoUrl,
           notes: entry.notes,
-          emotions: entry.emotions ? (typeof entry.emotions === 'string' ? JSON.parse(entry.emotions) : entry.emotions) : [],
+          emotions: entry.emotions ? (typeof entry.emotions === 'string' ? JSON.parse(entry.emotions) : entry.emotions) : [entry.primary_emotion || entry.mood || 'neutral'].filter(Boolean),
           stress: Math.max(1, 10 - (entry.intensity || 5)),
+          intensity: entry.intensity || 5,
           primary_emotion: entry.primary_emotion,
           secondary_emotion: entry.secondary_emotion,
-          insights: entry.insights ? (typeof entry.insights === 'string' ? JSON.parse(entry.insights) : entry.insights) : [],
+          insights: entry.insights ? (typeof entry.insights === 'string' ? JSON.parse(entry.insights) : entry.insights) : (entry.quick_insight ? [entry.quick_insight] : []),
           recommendations: entry.recommendations ? (typeof entry.recommendations === 'string' ? JSON.parse(entry.recommendations) : entry.recommendations) : null,
           detailedInsights: entry.detailed_insights ? (typeof entry.detailed_insights === 'string' ? JSON.parse(entry.detailed_insights) : entry.detailed_insights) : null,
           moodTrends: entry.mood_trends ? (typeof entry.mood_trends === 'string' ? JSON.parse(entry.mood_trends) : entry.mood_trends) : null,
@@ -131,8 +125,7 @@ export default function CalendarScreen({ onBack, onNavigateToCamera, onNavigateT
       });
       setMoodEntries(formattedEntries);
     } catch (error) {
-      console.error('Error loading entries:', error);
-      // Fallback to empty array
+      // Fallback to empty array on error
       setMoodEntries([]);
     } finally {
       setLoading(false);
@@ -146,17 +139,6 @@ export default function CalendarScreen({ onBack, onNavigateToCamera, onNavigateT
   ];
 
   const handleCardPress = (entry: MoodEntry) => {
-    console.log('Opening emotion analysis for entry:', entry.id);
-    console.log('Entry data being displayed:', {
-      mood: entry.mood,
-      primary_emotion: entry.primary_emotion,
-      secondary_emotion: entry.secondary_emotion,
-      recommendations: entry.recommendations,
-      detailedInsights: entry.detailedInsights,
-      chartData: entry.chartData,
-      moodTrends: entry.moodTrends,
-      analysisSummary: entry.analysisSummary
-    });
     setSelectedEntry(entry);
     setShowEmotionAnalysis(true);
   };
@@ -180,8 +162,7 @@ export default function CalendarScreen({ onBack, onNavigateToCamera, onNavigateT
               loadEntries();
               Alert.alert('Success', 'Mood entry deleted successfully');
             } catch (error) {
-              console.error('Error deleting entry:', error);
-              Alert.alert('Error', 'Failed to delete mood entry');
+              Alert.alert('Error', 'Failed to delete mood entry. Please try again.');
             }
           },
         },
@@ -250,14 +231,21 @@ export default function CalendarScreen({ onBack, onNavigateToCamera, onNavigateT
         </View>
       </View>
 
-      {/* Card Feed */}
-      <ScrollView style={styles.feed} showsVerticalScrollIndicator={false}>
+      {/* TikTok-style Vertical Feed */}
+      <ScrollView 
+        style={styles.feed} 
+        showsVerticalScrollIndicator={false}
+        pagingEnabled={false}
+        snapToInterval={height * 0.75}
+        snapToAlignment="start"
+        decelerationRate="fast"
+      >
         {moodEntries.map((entry) => (
           <TouchableOpacity
             key={entry.id}
-            style={styles.moodCard}
+            style={[styles.moodCard, styles.tiktokCard]}
             onPress={() => handleCardPress(entry)}
-            activeOpacity={0.8}
+            activeOpacity={0.95}
           >
             {/* Card Header */}
             <View style={styles.cardHeader}>
@@ -272,7 +260,15 @@ export default function CalendarScreen({ onBack, onNavigateToCamera, onNavigateT
               </View>
             </View>
 
-            {/* Photo */}
+            {/* Mood Badge */}
+            <View style={styles.moodBadgeContainer}>
+              <View style={[styles.moodBadge, { backgroundColor: getMoodColor(entry.mood) + '20', borderColor: getMoodColor(entry.mood) }]}>
+                <Text style={styles.moodEmoji}>{entry.emoji}</Text>
+                <Text style={[styles.moodText, { color: getMoodColor(entry.mood) }]}>{entry.mood}</Text>
+              </View>
+            </View>
+
+            {/* Photo/Video */}
             <View style={styles.photoContainer}>
               {entry.photo ? (
                 <Image source={{ uri: entry.photo }} style={styles.moodPhoto} />
@@ -284,36 +280,73 @@ export default function CalendarScreen({ onBack, onNavigateToCamera, onNavigateT
               )}
             </View>
 
+            {/* Quick Insight */}
+            {entry.insights && entry.insights.length > 0 && (
+              <View style={styles.insightContainer}>
+                <MaterialIcons name="lightbulb" size={20} color="#8B5CF6" />
+                <Text style={styles.insightText} numberOfLines={2}>
+                  {entry.insights[0]}
+                </Text>
+              </View>
+            )}
+
             {/* Card Footer */}
             <View style={styles.cardFooter}>
+              {/* Emotions */}
               <View style={styles.emotionsContainer}>
-                {(entry.emotions || []).slice(0, 3).map((emotion, index) => (
-                  <View key={index} style={styles.emotionTag}>
-                    <Text style={styles.emotionText}>{emotion?.toUpperCase()}</Text>
-                  </View>
-                ))}
-              </View>
-              <View style={styles.stressContainer}>
-                <Text style={styles.stressLabel}>Stress Level</Text>
-                <View style={styles.stressBar}>
-                  <View
-                    style={[
-                      styles.stressFill, 
-                      {
-                        width: `${(entry.stress / 10) * 100}%`,
-                        backgroundColor: getStressColor(entry.stress)
-                      }
-                    ]}
-                  />
+                <Text style={styles.sectionLabel}>Emotions</Text>
+                <View style={styles.emotionTagsRow}>
+                  {(entry.emotions || []).slice(0, 4).map((emotion, index) => (
+                    <View key={index} style={styles.emotionTag}>
+                      <Text style={styles.emotionTagText}>{emotion?.toUpperCase()}</Text>
+                    </View>
+                  ))}
                 </View>
-                <Text style={styles.stressValue}>{entry.stress}/10</Text>
+              </View>
+
+              {/* Stress & Intensity */}
+              <View style={styles.metricsRow}>
+                <View style={styles.metricItem}>
+                  <Text style={styles.metricLabel}>Stress</Text>
+                  <View style={styles.metricBar}>
+                    <View
+                      style={[
+                        styles.metricFill, 
+                        {
+                          width: `${(entry.stress / 10) * 100}%`,
+                          backgroundColor: getStressColor(entry.stress)
+                        }
+                      ]}
+                    />
+                  </View>
+                  <Text style={styles.metricValue}>{entry.stress}/10</Text>
+                </View>
+                
+                {entry.intensity && (
+                  <View style={styles.metricItem}>
+                    <Text style={styles.metricLabel}>Intensity</Text>
+                    <View style={styles.metricBar}>
+                      <View
+                        style={[
+                          styles.metricFill, 
+                          {
+                            width: `${(entry.intensity / 10) * 100}%`,
+                            backgroundColor: '#8B5CF6'
+                          }
+                        ]}
+                      />
+                    </View>
+                    <Text style={styles.metricValue}>{entry.intensity}/10</Text>
+                  </View>
+                )}
               </View>
             </View>
 
             {/* Notes */}
             {entry.notes && (
               <View style={styles.notesContainer}>
-                <Text style={styles.notesText}>{entry.notes}</Text>
+                <MaterialIcons name="notes" size={16} color="#8E8E93" />
+                <Text style={styles.notesText} numberOfLines={2}>{entry.notes}</Text>
               </View>
             )}
           </TouchableOpacity>
@@ -719,6 +752,13 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     height: 500,
   },
+  tiktokCard: {
+    height: height * 0.72, // Adjusted for typical phone screens (iPhone 12, etc.) - leaves room for header/taskbar
+    marginBottom: 8,
+    borderRadius: 0,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+  },
   cardHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -757,27 +797,52 @@ const styles = StyleSheet.create({
     color: '#8E8E93',
     marginTop: 2,
   },
+  moodBadgeContainer: {
+    paddingHorizontal: 16,
+    paddingTop: 4,
+    paddingBottom: 6,
+    alignItems: 'center',
+  },
   moodBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#3A3A3C',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
     borderRadius: 20,
+    borderWidth: 2,
   },
   moodEmoji: {
-    fontSize: 16,
-    marginRight: 6,
+    fontSize: 20,
+    marginRight: 8,
   },
   moodText: {
-    fontSize: 14,
-    fontWeight: '500',
-    color: '#fff',
+    fontSize: 16,
+    fontWeight: '600',
   },
   photoContainer: {
-    height: 300,
+    height: 240, // Optimized for iPhone 12 and similar screens
     marginHorizontal: 16,
-    marginBottom: 16,
+    marginBottom: 8,
+    borderRadius: 12,
+    overflow: 'hidden',
+  },
+  insightContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(139, 92, 246, 0.1)',
+    marginHorizontal: 16,
+    marginBottom: 8,
+    padding: 8,
+    borderRadius: 8,
+    borderLeftWidth: 3,
+    borderLeftColor: '#8B5CF6',
+  },
+  insightText: {
+    flex: 1,
+    fontSize: 12,
+    color: '#fff',
+    marginLeft: 6,
+    lineHeight: 15,
   },
   photoPlaceholder: {
     flex: 1,
@@ -787,9 +852,8 @@ const styles = StyleSheet.create({
   },
   moodPhoto: {
     width: '100%',
-    borderRadius: 12,
+    height: '100%',
     resizeMode: 'cover',
-    height: 300,
   },
   photoText: {
     fontSize: 16,
@@ -798,61 +862,78 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   cardFooter: {
-    padding: 16,
+    padding: 12,
     paddingTop: 0,
+    paddingBottom: 10,
+  },
+  sectionLabel: {
+    fontSize: 10,
+    color: '#8E8E93',
+    fontWeight: '600',
+    marginBottom: 5,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
   },
   emotionsContainer: {
+    marginBottom: 10,
+  },
+  emotionTagsRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    marginBottom: 12,
+    gap: 8,
   },
-  emotionTag: {
-    backgroundColor: '#3A3A3C',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 16,
-    marginRight: 8,
-    marginBottom: 8,
-  },
-  emotionText: {
-    fontSize: 12,
-    fontWeight: '500',
-    color: '#fff',
-  },
-  stressContainer: {
+  metricsRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    gap: 10,
   },
-  stressLabel: {
-    fontSize: 14,
-    fontWeight: '500',
-    color: '#8E8E93',
-  },
-  stressBar: {
+  metricItem: {
     flex: 1,
-    height: 6,
+  },
+  metricLabel: {
+    fontSize: 10,
+    color: '#8E8E93',
+    marginBottom: 4,
+    fontWeight: '500',
+  },
+  metricBar: {
+    height: 5,
     backgroundColor: '#3A3A3C',
     borderRadius: 3,
-    marginHorizontal: 12,
+    marginBottom: 3,
   },
-  stressFill: {
+  metricFill: {
     height: '100%',
     borderRadius: 3,
   },
-  stressValue: {
-    fontSize: 14,
+  metricValue: {
+    fontSize: 10,
+    color: '#fff',
+    fontWeight: '600',
+  },
+  emotionTag: {
+    backgroundColor: '#3A3A3C',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 14,
+  },
+  emotionTagText: {
+    fontSize: 11,
     fontWeight: '600',
     color: '#fff',
   },
   notesContainer: {
-    padding: 16,
-    paddingTop: 0,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    paddingHorizontal: 12,
+    paddingBottom: 10,
+    paddingTop: 4,
   },
   notesText: {
-    fontSize: 14,
-    color: '#fff',
-    lineHeight: 20,
+    flex: 1,
+    fontSize: 12,
+    color: '#8E8E93',
+    lineHeight: 16,
+    marginLeft: 6,
   },
   // Modal Styles
   modalContainer: {

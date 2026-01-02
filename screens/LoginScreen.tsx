@@ -11,6 +11,7 @@ import {
   Platform,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { VALIDATION, ERROR_MESSAGES } from '../config/constants';
 
 const { width, height } = Dimensions.get('window');
 
@@ -23,7 +24,31 @@ interface LoginScreenProps {
 export default function LoginScreen({ onLogin, onSignup, isLoading = false }: LoginScreenProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [errors, setErrors] = useState<{ [key: string]: string }>({});
   const insets = useSafeAreaInsets();
+
+  const validateForm = (): boolean => {
+    const newErrors: { [key: string]: string } = {};
+
+    if (!email.trim()) {
+      newErrors.email = 'Email is required';
+    } else if (!VALIDATION.EMAIL_REGEX.test(email)) {
+      newErrors.email = ERROR_MESSAGES.INVALID_EMAIL;
+    }
+
+    if (!password) {
+      newErrors.password = 'Password is required';
+    }
+
+    setErrors(newErrors);
+    return Object.keys(newErrors).length === 0;
+  };
+
+  const handleLogin = () => {
+    if (validateForm()) {
+      onLogin(email, password);
+    }
+  };
 
   return (
     <View style={styles.container}>
@@ -50,35 +75,47 @@ export default function LoginScreen({ onLogin, onSignup, isLoading = false }: Lo
             <View style={styles.inputGroup}>
               <View style={styles.inputContainer}>
                 <TextInput
-                  style={styles.input}
+                  style={[styles.input, errors.email && styles.inputError]}
                   placeholder="Email"
                   placeholderTextColor="#8E8E93"
                   value={email}
-                  onChangeText={setEmail}
+                  onChangeText={(text) => {
+                    setEmail(text);
+                    if (errors.email) {
+                      setErrors({ ...errors, email: '' });
+                    }
+                  }}
                   keyboardType="email-address"
                   autoCapitalize="none"
                   autoCorrect={false}
                 />
+                {errors.email && <Text style={styles.errorText}>{errors.email}</Text>}
               </View>
 
               <View style={styles.inputContainer}>
                 <TextInput
-                  style={styles.input}
+                  style={[styles.input, errors.password && styles.inputError]}
                   placeholder="Password"
                   placeholderTextColor="#8E8E93"
                   value={password}
-                  onChangeText={setPassword}
+                  onChangeText={(text) => {
+                    setPassword(text);
+                    if (errors.password) {
+                      setErrors({ ...errors, password: '' });
+                    }
+                  }}
                   secureTextEntry
                   autoComplete="off"
                   textContentType="none"
                   passwordRules=""
                 />
+                {errors.password && <Text style={styles.errorText}>{errors.password}</Text>}
               </View>
             </View>
 
             <TouchableOpacity 
               style={[styles.loginButton, isLoading && styles.loginButtonDisabled]} 
-              onPress={() => onLogin(email, password)}
+              onPress={handleLogin}
               disabled={isLoading}
             >
               <Text style={styles.loginButtonText}>
@@ -242,5 +279,15 @@ const styles = StyleSheet.create({
     color: '#8B5CF6',
     fontSize: 16,
     fontWeight: '600',
+  },
+  inputError: {
+    borderColor: '#EF4444',
+    borderWidth: 1,
+  },
+  errorText: {
+    color: '#EF4444',
+    fontSize: 12,
+    marginTop: 4,
+    marginLeft: 4,
   },
 });

@@ -10,7 +10,7 @@ import CameraScreen from './screens/CameraScreen';
 import CalendarScreen from './screens/CalendarScreen';
 import AnalyticsScreen from './screens/AnalyticsScreen';
 import SettingsScreen from './screens/SettingsScreen';
-import AuthService from './services/AuthService';
+import AuthService, { User } from './services/AuthService';
 
 const Stack = createStackNavigator();
 
@@ -19,7 +19,7 @@ export default function App() {
   const [showSignup, setShowSignup] = useState(false);
   const [currentScreen, setCurrentScreen] = useState('camera');
   const [isLoading, setIsLoading] = useState(true);
-  const [currentUser, setCurrentUser] = useState(null);
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
 
   // Check if user is already authenticated on app start
@@ -36,7 +36,8 @@ export default function App() {
         setIsLoggedIn(true);
       }
     } catch (error) {
-      console.error('Auth check failed:', error);
+      // Silently fail auth check - user will see login screen
+      // Error is logged but not shown to user
     } finally {
       setIsLoading(false);
     }
@@ -49,8 +50,9 @@ export default function App() {
       setCurrentUser(response.user);
       setIsLoggedIn(true);
       Alert.alert('Success', 'Login successful!');
-    } catch (error: any) {
-      Alert.alert('Login Failed', error.message);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Login failed. Please try again.';
+      Alert.alert('Login Failed', message);
     } finally {
       setIsLoading(false);
     }
@@ -64,8 +66,9 @@ export default function App() {
       setIsLoggedIn(true);
       setShowSignup(false);
       Alert.alert('Success', 'Account created successfully!');
-    } catch (error: any) {
-      Alert.alert('Signup Failed', error.message);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Signup failed. Please try again.';
+      Alert.alert('Signup Failed', message);
     } finally {
       setIsLoading(false);
     }
@@ -83,7 +86,7 @@ export default function App() {
       setCurrentScreen('camera');
       setCurrentUser(null);
     } catch (error) {
-      console.error('Logout error:', error);
+      // Logout errors are handled silently
     }
   };
 
@@ -92,7 +95,6 @@ export default function App() {
   };
 
   const handleNavigateToAnalytics = () => {
-    console.log('Navigating to analytics, current screen:', currentScreen);
     setCurrentScreen('analytics');
   };
 

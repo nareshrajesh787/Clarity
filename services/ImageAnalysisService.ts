@@ -1,6 +1,12 @@
 import { GoogleGenerativeAI } from '@google/generative-ai';
+import { CONFIG } from '../config/constants';
+import Logger from '../utils/logger';
 
-const API_KEY = 'AIzaSyBuo8WwgnjlV3lFX9gT17H_T8hrtrq5xAE';
+const API_KEY = CONFIG.GEMINI_API_KEY;
+
+if (!API_KEY) {
+  Logger.warn('Warning: GEMINI_API_KEY is not set. Image analysis will not work properly.');
+}
 
 interface QuickAnalysisResult {
   primaryEmotion: string;
@@ -47,21 +53,35 @@ interface DetailedAnalysisResult {
 }
 
 class ImageAnalysisService {
-  private genAI: GoogleGenerativeAI;
+  private genAI: GoogleGenerativeAI | null;
 
   constructor() {
-    this.genAI = new GoogleGenerativeAI(API_KEY);
+    if (API_KEY) {
+      this.genAI = new GoogleGenerativeAI(API_KEY);
+    } else {
+      this.genAI = null;
+      Logger.warn('ImageAnalysisService initialized without API key');
+    }
   }
 
   async analyzeImage(imageUri: string, analysisType: 'quick' | 'detailed' = 'quick'): Promise<QuickAnalysisResult | DetailedAnalysisResult> {
     try {
-      console.log(`Starting ${analysisType} image analysis for:`, imageUri);
+      if (!this.genAI) {
+        Logger.error('Cannot analyze image: GEMINI_API_KEY is not set');
+        // Return fallback data
+        if (analysisType === 'quick') {
+          return this.getFallbackQuickAnalysis();
+        } else {
+          return this.getFallbackDetailedAnalysis();
+        }
+      }
+
+      Logger.debug(`Starting ${analysisType} image analysis`);
       const model = this.genAI.getGenerativeModel({ model: 'gemini-2.0-flash-exp' });
 
       // Convert image to base64
-      console.log('Converting image to base64...');
       const base64Image = await this.convertImageToBase64(imageUri);
-      console.log('Image converted, base64 length:', base64Image.length);
+      Logger.debug('Image converted to base64');
 
       if (analysisType === 'quick') {
         return await this.performQuickAnalysis(model, base64Image);
@@ -69,15 +89,14 @@ class ImageAnalysisService {
         return await this.performDetailedAnalysis(model, base64Image);
       }
     } catch (error) {
-      console.error('Error analyzing image:', error);
-      console.error('Error details:', error);
+      Logger.error('Error analyzing image', error);
       
       // Return fallback data based on analysis type
       if (analysisType === 'quick') {
-        console.log('Returning fallback quick analysis');
+        Logger.debug('Returning fallback quick analysis');
         return this.getFallbackQuickAnalysis();
       } else {
-        console.log('Returning fallback detailed analysis');
+        Logger.debug('Returning fallback detailed analysis');
         return this.getFallbackDetailedAnalysis();
       }
     }
@@ -97,24 +116,19 @@ class ImageAnalysisService {
       Do not include any other text, explanations, or formatting. Just these 4 lines exactly as shown above.
     `;
 
-    console.log('Sending quick analysis request to Gemini API...');
+    Logger.debug('Sending quick analysis request to Gemini API');
     const result = await model.generateContent([prompt, { inlineData: { data: base64Image, mimeType: 'image/jpeg' } }]);
     const response = await result.response;
     const text = response.text();
-    console.log('Received quick analysis response from Gemini API');
-    console.log('Response text length:', text.length);
-    console.log('Response text:', text);
+    Logger.debug('Received quick analysis response from Gemini API');
 
     // Parse the response
     const lines = text.split('\n').filter((line: string) => line.trim());
-    console.log('Parsed lines:', lines);
     
     const primaryEmotion = this.extractEmotion(lines) || 'neutral';
     const intensity = this.extractIntensity(lines) || 5;
     const quickInsight = this.extractInsight(lines) || 'Capturing a moment in time';
     const confidence = this.extractConfidence(lines) || 7;
-
-    console.log('Extracted values:', { primaryEmotion, intensity, quickInsight, confidence });
 
     return {
       primaryEmotion,
@@ -125,7 +139,7 @@ class ImageAnalysisService {
   }
 
   private async performDetailedAnalysis(model: any, base64Image: string): Promise<DetailedAnalysisResult> {
-    console.log('Starting detailed analysis...');
+    Logger.debug('Starting detailed analysis');
     const prompt = `
       Analyze this image and provide a comprehensive emotional assessment. Look at the person's facial expressions, body language, and environment.
 
@@ -183,31 +197,27 @@ class ImageAnalysisService {
       - Return ONLY the JSON object, no other text
     `;
 
-    console.log('Sending detailed analysis request to Gemini API...');
+    Logger.debug('Sending detailed analysis request to Gemini API');
     const result = await model.generateContent([prompt, { inlineData: { data: base64Image, mimeType: 'image/jpeg' } }]);
     const response = await result.response;
     const text = response.text();
     
-    console.log('Raw Gemini response:', text);
-    console.log('Response length:', text.length);
-    console.log('Received detailed analysis response from Gemini API');
-    console.log('Response text length:', text.length);
+    Logger.debug('Received detailed analysis response from Gemini API');
 
     // Parse the detailed response
     return this.parseDetailedResponse(text);
   }
 
   private parseDetailedResponse(text: string): DetailedAnalysisResult {
-    console.log('Parsing detailed response:', text);
+    Logger.debug('Parsing detailed response');
     
     try {
       // Try to parse as JSON first
       const jsonMatch = text.match(/\{[\s\S]*\}/);
       if (jsonMatch) {
         const jsonStr = jsonMatch[0];
-        console.log('Found JSON match:', jsonStr);
         const parsed = JSON.parse(jsonStr);
-        console.log('Successfully parsed JSON:', parsed);
+        Logger.debug('Successfully parsed JSON response');
         
         return {
           primaryEmotion: parsed.primaryEmotion || 'neutral',
@@ -255,11 +265,11 @@ class ImageAnalysisService {
         };
       }
     } catch (error) {
-      console.error('Failed to parse JSON response:', error);
+      Logger.error('Failed to parse JSON response', error);
     }
     
     // Fallback to old parsing method if JSON parsing fails
-    console.log('Falling back to text parsing method');
+    Logger.debug('Falling back to text parsing method');
     const lines = text.split('\n').filter(line => line.trim());
     
     // Extract primary emotions
@@ -493,7 +503,7 @@ class ImageAnalysisService {
         reader.readAsDataURL(blob);
       });
     } catch (error) {
-      console.error('Error converting image to base64:', error);
+      Logger.error('Error converting image to base64', error);
       throw error;
     }
   }

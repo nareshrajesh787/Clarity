@@ -10,8 +10,10 @@ import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
+  Alert,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { VALIDATION, ERROR_MESSAGES } from '../config/constants';
 
 const { width, height } = Dimensions.get('window');
 
@@ -27,7 +29,54 @@ export default function SignupScreen({ onSignup, onLogin, isLoading = false }: S
   const [confirmPassword, setConfirmPassword] = useState('');
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
+  const [errors, setErrors] = useState<{ [key: string]: string }>({});
   const insets = useSafeAreaInsets();
+
+  const validateForm = (): boolean => {
+    const newErrors: { [key: string]: string } = {};
+
+    // Validate first name
+    if (!firstName.trim()) {
+      newErrors.firstName = 'First name is required';
+    }
+
+    // Validate last name
+    if (!lastName.trim()) {
+      newErrors.lastName = 'Last name is required';
+    }
+
+    // Validate email
+    if (!email.trim()) {
+      newErrors.email = 'Email is required';
+    } else if (!VALIDATION.EMAIL_REGEX.test(email)) {
+      newErrors.email = ERROR_MESSAGES.INVALID_EMAIL;
+    }
+
+    // Validate password
+    if (!password) {
+      newErrors.password = 'Password is required';
+    } else if (password.length < VALIDATION.MIN_PASSWORD_LENGTH) {
+      newErrors.password = ERROR_MESSAGES.INVALID_PASSWORD;
+    }
+
+    // Validate password confirmation
+    if (!confirmPassword) {
+      newErrors.confirmPassword = 'Please confirm your password';
+    } else if (password !== confirmPassword) {
+      newErrors.confirmPassword = ERROR_MESSAGES.PASSWORDS_DONT_MATCH;
+    }
+
+    setErrors(newErrors);
+    return Object.keys(newErrors).length === 0;
+  };
+
+  const handleSignup = () => {
+    if (validateForm()) {
+      onSignup(email, password, firstName, lastName);
+    } else {
+      Alert.alert('Validation Error', 'Please fix the errors in the form');
+    }
+  };
 
   return (
     <View style={styles.container}>
@@ -54,73 +103,103 @@ export default function SignupScreen({ onSignup, onLogin, isLoading = false }: S
               <View style={styles.inputGroup}>
                 <View style={styles.inputContainer}>
                   <TextInput
-                    style={styles.input}
+                    style={[styles.input, errors.firstName && styles.inputError]}
                     placeholder="First Name"
                     placeholderTextColor="#8E8E93"
                     value={firstName}
-                    onChangeText={setFirstName}
+                    onChangeText={(text) => {
+                      setFirstName(text);
+                      if (errors.firstName) {
+                        setErrors({ ...errors, firstName: '' });
+                      }
+                    }}
                     autoCapitalize="words"
                     autoCorrect={false}
                   />
+                  {errors.firstName && <Text style={styles.errorText}>{errors.firstName}</Text>}
                 </View>
 
                 <View style={styles.inputContainer}>
                   <TextInput
-                    style={styles.input}
+                    style={[styles.input, errors.lastName && styles.inputError]}
                     placeholder="Last Name"
                     placeholderTextColor="#8E8E93"
                     value={lastName}
-                    onChangeText={setLastName}
+                    onChangeText={(text) => {
+                      setLastName(text);
+                      if (errors.lastName) {
+                        setErrors({ ...errors, lastName: '' });
+                      }
+                    }}
                     autoCapitalize="words"
                     autoCorrect={false}
                   />
+                  {errors.lastName && <Text style={styles.errorText}>{errors.lastName}</Text>}
                 </View>
 
                 <View style={styles.inputContainer}>
                   <TextInput
-                    style={styles.input}
+                    style={[styles.input, errors.email && styles.inputError]}
                     placeholder="Email"
                     placeholderTextColor="#8E8E93"
                     value={email}
-                    onChangeText={setEmail}
+                    onChangeText={(text) => {
+                      setEmail(text);
+                      if (errors.email) {
+                        setErrors({ ...errors, email: '' });
+                      }
+                    }}
                     keyboardType="email-address"
                     autoCapitalize="none"
                     autoCorrect={false}
                   />
+                  {errors.email && <Text style={styles.errorText}>{errors.email}</Text>}
                 </View>
 
                 <View style={styles.inputContainer}>
                   <TextInput
-                    style={styles.input}
+                    style={[styles.input, errors.password && styles.inputError]}
                     placeholder="Password"
                     placeholderTextColor="#8E8E93"
                     value={password}
-                    onChangeText={setPassword}
+                    onChangeText={(text) => {
+                      setPassword(text);
+                      if (errors.password) {
+                        setErrors({ ...errors, password: '' });
+                      }
+                    }}
                     secureTextEntry
                     autoComplete="off"
                     textContentType="none"
                     passwordRules=""
                   />
+                  {errors.password && <Text style={styles.errorText}>{errors.password}</Text>}
                 </View>
 
                 <View style={styles.inputContainer}>
                   <TextInput
-                    style={styles.input}
+                    style={[styles.input, errors.confirmPassword && styles.inputError]}
                     placeholder="Confirm Password"
                     placeholderTextColor="#8E8E93"
                     value={confirmPassword}
-                    onChangeText={setConfirmPassword}
+                    onChangeText={(text) => {
+                      setConfirmPassword(text);
+                      if (errors.confirmPassword) {
+                        setErrors({ ...errors, confirmPassword: '' });
+                      }
+                    }}
                     secureTextEntry
                     autoComplete="off"
                     textContentType="none"
                     passwordRules=""
                   />
+                  {errors.confirmPassword && <Text style={styles.errorText}>{errors.confirmPassword}</Text>}
                 </View>
               </View>
 
               <TouchableOpacity 
                 style={[styles.signupButton, isLoading && styles.signupButtonDisabled]} 
-                onPress={() => onSignup(email, password, firstName, lastName)}
+                onPress={handleSignup}
                 disabled={isLoading}
               >
                 <Text style={styles.signupButtonText}>
@@ -285,5 +364,15 @@ const styles = StyleSheet.create({
     color: '#8B5CF6',
     fontSize: 16,
     fontWeight: '600',
+  },
+  inputError: {
+    borderColor: '#EF4444',
+    borderWidth: 1,
+  },
+  errorText: {
+    color: '#EF4444',
+    fontSize: 12,
+    marginTop: 4,
+    marginLeft: 4,
   },
 });

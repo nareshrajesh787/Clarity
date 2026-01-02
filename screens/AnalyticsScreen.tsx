@@ -44,15 +44,30 @@ export default function AnalyticsScreen({ onNavigateToCamera, onNavigateToCalend
     loadAnalytics();
   }, [selectedPeriod]);
 
+
   const loadAnalytics = async () => {
     try {
       setLoading(true);
-      // Use real API call to fetch analytics data
-      const response = await JournalService.getAnalytics(selectedPeriod as 'week' | 'month');
-      setAnalyticsData(response);
+      // Try to get real entries first to calculate analytics
+      const entriesResponse = await JournalService.getEntries();
+      const entries = entriesResponse?.entries || [];
+      
+      if (entries.length > 0) {
+        // Calculate real analytics from entries
+        const calculatedAnalytics = calculateAnalyticsFromEntries(entries, selectedPeriod);
+        setAnalyticsData(calculatedAnalytics);
+      } else {
+        // Fallback to API analytics or mock data
+        try {
+          const response = await JournalService.getAnalytics(selectedPeriod as 'week' | 'month');
+          setAnalyticsData(response);
+        } catch (error) {
+          const response = await JournalService.getMockAnalytics();
+          setAnalyticsData(response);
+        }
+      }
     } catch (error) {
-      console.error('Error loading analytics:', error);
-      // Fallback to mock data if API fails
+      // Fallback to mock data if everything fails
       const response = await JournalService.getMockAnalytics();
       setAnalyticsData(response);
     } finally {
@@ -60,22 +75,181 @@ export default function AnalyticsScreen({ onNavigateToCamera, onNavigateToCalend
     }
   };
 
-  // Generate mood data from analytics
-  const moodData: MoodData[] = analyticsData?.entries?.slice(0, 7).map((entry: any, index: number) => {
-    const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const calculateAnalyticsFromEntries = (entries: any[], period: string) => {
+    // Filter entries by period
+    const now = new Date();
+    const periodStart = new Date();
+    if (period === 'week') {
+      periodStart.setDate(now.getDate() - 7);
+    } else {
+      periodStart.setMonth(now.getMonth() - 1);
+    }
+
+    const filteredEntries = entries.filter((entry: any) => {
+      const entryDate = new Date(entry.created_at);
+      return entryDate >= periodStart;
+    });
+
+    // Calculate statistics
+    const totalEntries = filteredEntries.length;
+    const intensities = filteredEntries
+      .map((e: any) => e.intensity || 5)
+      .filter((i: number) => !isNaN(i));
+    const avgIntensity = intensities.length > 0
+      ? intensities.reduce((a: number, b: number) => a + b, 0) / intensities.length
+      : 0;
+
+    // Count emotions
+    const emotionCounts: { [key: string]: number } = {};
+    filteredEntries.forEach((entry: any) => {
+      const emotion = entry.primary_emotion || entry.mood || 'neutral';
+      emotionCounts[emotion] = (emotionCounts[emotion] || 0) + 1;
+    });
+    const mostCommonEmotion = Object.keys(emotionCounts).reduce((a, b) =>
+      emotionCounts[a] > emotionCounts[b] ? a : b, 'neutral'
+    );
+
+    // Calculate streak
+    const sortedEntries = [...filteredEntries].sort((a: any, b: any) => 
+      new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+    );
+    let streak = 0;
+    let currentDate = new Date();
+    currentDate.setHours(0, 0, 0, 0);
+    
+    for (const entry of sortedEntries) {
+      const entryDate = new Date(entry.created_at);
+      entryDate.setHours(0, 0, 0, 0);
+      const daysDiff = Math.floor((currentDate.getTime() - entryDate.getTime()) / (1000 * 60 * 60 * 24));
+      
+      if (daysDiff === streak) {
+        streak++;
+        currentDate = new Date(entryDate);
+        currentDate.setDate(currentDate.getDate() - 1);
+      } else if (daysDiff > streak) {
+        break;
+      }
+    }
+
+    // Generate mood data for chart (last 7 days)
+    const last7Days = Array.from({ length: 7 }, (_, i) => {
+      const date = new Date();
+      date.setDate(date.getDate() - (6 - i));
+      date.setHours(0, 0, 0, 0);
+      return date;
+    });
+
+    const moodData = last7Days.map((date) => {
+      const dayEntries = filteredEntries.filter((entry: any) => {
+        const entryDate = new Date(entry.created_at);
+        entryDate.setHours(0, 0, 0, 0);
+        return entryDate.getTime() === date.getTime();
+      });
+
+      if (dayEntries.length > 0) {
+        const avgIntensity = dayEntries.reduce((sum: number, e: any) => 
+          sum + (e.intensity || 5), 0) / dayEntries.length;
+        return {
+          date: date.toISOString(),
+          emotion: dayEntries[0].primary_emotion || dayEntries[0].mood || 'neutral',
+          intensity: Math.round(avgIntensity),
+          count: dayEntries.length
+        };
+      }
+      return null;
+    }).filter(Boolean);
+
     return {
-      day: days[index] || `Day ${index + 1}`,
+      totalEntries,
+      avgIntensity: Math.round(avgIntensity * 10) / 10,
+      mostCommonEmotion: mostCommonEmotion.charAt(0).toUpperCase() + mostCommonEmotion.slice(1),
+      streak,
+      entries: moodData,
+      emotionCounts,
+    };
+  };
+
+  // Generate mood data from analytics
+  const getMoodEmoji = (mood: string): string => {
+    const emojiMap: { [key: string]: string } = {
+      'happy': '😊', 'sad': '😢', 'excited': '🤩', 'calm': '😌', 'anxious': '😰',
+      'confident': '😎', 'thoughtful': '🤔', 'grateful': '🙏', 'frustrated': '😤',
+      'peaceful': '😇', 'energetic': '⚡', 'melancholy': '😔', 'optimistic': '😄',
+      'worried': '😟', 'content': '😊', 'angry': '😠', 'hopeful': '🌟',
+      'lonely': '😞', 'proud': '🦁', 'overwhelmed': '😵', 'neutral': '😐'
+    };
+    if (!mood) return '😊';
+    return emojiMap[mood.toLowerCase()] || '😊';
+  };
+
+
+  const moodData: MoodData[] = (analyticsData?.entries || []).slice(0, 7).map((entry: any, index: number) => {
+    const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    const entryDate = entry.date ? new Date(entry.date) : new Date();
+    const dayIndex = entryDate.getDay();
+    const dayName = days[dayIndex] || days[index] || `Day ${index + 1}`;
+    return {
+      day: dayName,
       mood: entry.emotion || 'Neutral',
-      emoji: '😊', // Default emoji since we removed emojis
+      emoji: getMoodEmoji(entry.emotion || 'Neutral'),
       score: entry.intensity || 5
     };
   }) || [];
+
 
   const weeklyStats: WeeklyStats = {
     totalEntries: analyticsData?.totalEntries || 0,
     averageMood: analyticsData?.avgIntensity || 0,
     mostCommonMood: analyticsData?.mostCommonEmotion || 'Neutral',
-    streak: 12, // This would need to be calculated from the backend
+    streak: analyticsData?.streak || 0,
+  };
+
+  // Generate real insights from data
+  const generateInsights = () => {
+    const insights = [];
+    
+    if (analyticsData?.streak != null && analyticsData.streak > 0) {
+      insights.push({
+        icon: 'local-fire-department',
+        text: `Great job! You've maintained a ${analyticsData.streak}-day logging streak. Keep it up!`
+      });
+    }
+
+    if (analyticsData?.avgIntensity && analyticsData.avgIntensity >= 7) {
+      insights.push({
+        icon: 'trending-up',
+        text: `You're feeling positive! Your average mood score is ${analyticsData.avgIntensity.toFixed(1)}/10 this ${selectedPeriod}.`
+      });
+    } else if (analyticsData?.avgIntensity && analyticsData.avgIntensity < 5) {
+      insights.push({
+        icon: 'favorite',
+        text: `Your mood has been lower lately. Consider trying some of the recommended activities.`
+      });
+    }
+
+    if (analyticsData?.totalEntries && analyticsData.totalEntries >= 7) {
+      insights.push({
+        icon: 'lightbulb',
+        text: `You've logged ${analyticsData.totalEntries} entries this ${selectedPeriod}. Consistency is key to understanding your patterns!`
+      });
+    }
+
+    if (analyticsData?.mostCommonEmotion) {
+      insights.push({
+        icon: 'psychology',
+        text: `Your most common emotion is ${analyticsData.mostCommonEmotion}. This gives you insight into your emotional baseline.`
+      });
+    }
+
+    // Default insights if no data
+    if (insights.length === 0) {
+      insights.push({
+        icon: 'lightbulb',
+        text: 'Start logging your Echoes to see personalized insights and track your emotional patterns over time.'
+      });
+    }
+
+    return insights;
   };
 
   const renderMoodBar = (data: MoodData) => {
@@ -136,6 +310,7 @@ export default function AnalyticsScreen({ onNavigateToCamera, onNavigateToCalend
           </TouchableOpacity>
         </View>
 
+
         {/* Mood Chart */}
         <View style={styles.chartSection}>
           <Text style={styles.sectionTitle}>Mood Trends</Text>
@@ -160,24 +335,12 @@ export default function AnalyticsScreen({ onNavigateToCamera, onNavigateToCalend
         {/* Insights Section */}
         <View style={styles.insightsSection}>
           <Text style={styles.sectionTitle}>Insights</Text>
-          <View style={styles.insightCard}>
-            <MaterialIcons name="lightbulb" size={20} color="#8B5CF6" />
-            <Text style={styles.insightText}>
-              You're most positive on weekends! Your average mood score is 8.5 on weekends vs 7.2 on weekdays.
-            </Text>
-          </View>
-          <View style={styles.insightCard}>
-            <MaterialIcons name="trending-up" size={20} color="#8B5CF6" />
-            <Text style={styles.insightText}>
-              Great job! You've maintained a 12-day logging streak. Keep it up!
-            </Text>
-          </View>
-          <View style={styles.insightCard}>
-            <MaterialIcons name="schedule" size={20} color="#8B5CF6" />
-            <Text style={styles.insightText}>
-              You tend to log your mood most frequently in the evening (7-9 PM).
-            </Text>
-          </View>
+          {generateInsights().map((insight, index) => (
+            <View key={index} style={styles.insightCard}>
+              <MaterialIcons name={insight.icon as any} size={20} color="#8B5CF6" />
+              <Text style={styles.insightText}>{insight.text}</Text>
+            </View>
+          ))}
         </View>
 
         {/* Goals Section */}
@@ -186,21 +349,35 @@ export default function AnalyticsScreen({ onNavigateToCamera, onNavigateToCalend
           <View style={styles.goalCard}>
             <View style={styles.goalHeader}>
               <Text style={styles.goalTitle}>Weekly Goal</Text>
-              <Text style={styles.goalProgress}>7/7 days</Text>
+              <Text style={styles.goalProgress}>
+                {Math.min(weeklyStats.totalEntries, 7)}/7 days
+              </Text>
             </View>
             <View style={styles.progressBar}>
-              <View style={[styles.progressFill, { width: '100%' }]} />
+              <View style={[styles.progressFill, { 
+                width: `${Math.min((weeklyStats.totalEntries / 7) * 100, 100)}%` 
+              }]} />
             </View>
-            <Text style={styles.goalSubtext}>✅ Goal completed!</Text>
+            <Text style={styles.goalSubtext}>
+              {weeklyStats.totalEntries >= 7 
+                ? '✅ Goal completed!' 
+                : `${7 - weeklyStats.totalEntries} more days to go!`}
+            </Text>
           </View>
           
-          <View style={styles.achievementCard}>
-            <MaterialIcons name="emoji-events" size={24} color="#8B5CF6" />
-            <View style={styles.achievementText}>
-              <Text style={styles.achievementTitle}>Consistency Champion</Text>
-              <Text style={styles.achievementDesc}>Logged mood for 7 consecutive days</Text>
+          {weeklyStats.streak > 0 && (
+            <View style={styles.achievementCard}>
+              <MaterialIcons name="emoji-events" size={24} color="#8B5CF6" />
+              <View style={styles.achievementText}>
+                <Text style={styles.achievementTitle}>
+                  {weeklyStats.streak >= 7 ? 'Consistency Champion' : 'Building Consistency'}
+                </Text>
+                <Text style={styles.achievementDesc}>
+                  Logged mood for {weeklyStats.streak} consecutive day{weeklyStats.streak !== 1 ? 's' : ''}
+                </Text>
+              </View>
             </View>
-          </View>
+          )}
         </View>
       </ScrollView>
 

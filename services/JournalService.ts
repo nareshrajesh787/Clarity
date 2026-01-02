@@ -1,15 +1,14 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-
-const API_BASE_URL = 'https://cong.adiavi.com/api'; // Deployed backend
+import { CONFIG, API_ENDPOINTS, STORAGE_KEYS, ERROR_MESSAGES } from '../config/constants';
+import Logger from '../utils/logger';
 
 class JournalService {
   private async getAuthToken(): Promise<string | null> {
     try {
-      const token = await AsyncStorage.getItem('authToken');
-      console.log('Retrieved token:', token ? 'Token exists' : 'No token found');
+      const token = await AsyncStorage.getItem(STORAGE_KEYS.AUTH_TOKEN);
       return token;
     } catch (error) {
-      console.error('Error getting auth token:', error);
+      Logger.error('Error getting auth token', error);
       return null;
     }
   }
@@ -17,7 +16,7 @@ class JournalService {
   private async makeRequest(endpoint: string, options: RequestInit = {}): Promise<any> {
     const token = await this.getAuthToken();
     
-    const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+    const response = await fetch(`${CONFIG.API_BASE_URL}${endpoint}`, {
       ...options,
       headers: {
         'Content-Type': 'application/json',
@@ -27,8 +26,8 @@ class JournalService {
     });
 
     if (!response.ok) {
-      const error = await response.json();
-      throw new Error(error.error || 'Request failed');
+      const error = await response.json().catch(() => ({ error: ERROR_MESSAGES.NETWORK_ERROR }));
+      throw new Error(error.error || ERROR_MESSAGES.NETWORK_ERROR);
     }
 
     return response.json();
@@ -36,6 +35,7 @@ class JournalService {
 
   async createEntry(entryData: {
     photoUri?: string;
+    videoUri?: string;
     mood?: string;
     notes?: string;
     emotions?: string[];
@@ -57,12 +57,11 @@ class JournalService {
     additionalData?: any;
   }): Promise<any> {
     try {
-      console.log('Creating journal entry...');
+      Logger.debug('Creating journal entry');
       const token = await this.getAuthToken();
-      console.log('Token check:', token ? 'Token found' : 'No token');
       
       if (!token) {
-        throw new Error('No authentication token found');
+        throw new Error(ERROR_MESSAGES.AUTH_REQUIRED);
       }
 
       const formData = new FormData();
@@ -72,6 +71,14 @@ class JournalService {
           uri: entryData.photoUri,
           type: 'image/jpeg',
           name: 'mood-photo.jpg',
+        } as any);
+      }
+
+      if (entryData.videoUri) {
+        formData.append('video', {
+          uri: entryData.videoUri,
+          type: 'video/mp4',
+          name: 'mood-video.mp4',
         } as any);
       }
 
@@ -95,7 +102,7 @@ class JournalService {
       if (entryData.analysisSummary) formData.append('analysis_summary', entryData.analysisSummary);
       if (entryData.additionalData) formData.append('additional_data', JSON.stringify(entryData.additionalData));
 
-      const response = await fetch(`${API_BASE_URL}/journal/entries`, {
+      const response = await fetch(`${CONFIG.API_BASE_URL}${API_ENDPOINTS.JOURNAL.ENTRIES}`, {
         method: 'POST',
         headers: {
           'Authorization': `Bearer ${token}`,
@@ -105,45 +112,45 @@ class JournalService {
       });
 
       if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.error || 'Failed to create journal entry');
+        const error = await response.json().catch(() => ({ error: ERROR_MESSAGES.NETWORK_ERROR }));
+        throw new Error(error.error || ERROR_MESSAGES.NETWORK_ERROR);
       }
 
       return response.json();
     } catch (error) {
-      console.error('Error creating journal entry:', error);
+      Logger.error('Error creating journal entry', error);
       throw error;
     }
   }
 
   async getEntries(month?: string, year?: string): Promise<any> {
     try {
-      let endpoint = '/journal/entries';
+      let endpoint = API_ENDPOINTS.JOURNAL.ENTRIES;
       if (month && year) {
         endpoint += `?month=${month}&year=${year}`;
       }
       
       return await this.makeRequest(endpoint);
     } catch (error) {
-      console.error('Error fetching journal entries:', error);
+      Logger.error('Error fetching journal entries', error);
       throw error;
     }
   }
 
   async getEntry(id: string): Promise<any> {
     try {
-      return await this.makeRequest(`/journal/entries/${id}`);
+      return await this.makeRequest(API_ENDPOINTS.JOURNAL.ENTRY(id));
     } catch (error) {
-      console.error('Error fetching journal entry:', error);
+      Logger.error('Error fetching journal entry', error);
       throw error;
     }
   }
 
   async getAnalytics(period: 'week' | 'month' = 'week'): Promise<any> {
     try {
-      return await this.makeRequest(`/journal/analytics?period=${period}`);
+      return await this.makeRequest(`${API_ENDPOINTS.JOURNAL.ANALYTICS}?period=${period}`);
     } catch (error) {
-      console.error('Error fetching analytics:', error);
+      Logger.error('Error fetching analytics', error);
       throw error;
     }
   }
@@ -152,10 +159,10 @@ class JournalService {
     try {
       const token = await this.getAuthToken();
       if (!token) {
-        throw new Error('No authentication token found');
+        throw new Error(ERROR_MESSAGES.AUTH_REQUIRED);
       }
 
-      const response = await fetch(`${API_BASE_URL}/journal/entries/${entryId}`, {
+      const response = await fetch(`${CONFIG.API_BASE_URL}${API_ENDPOINTS.JOURNAL.ENTRY(entryId)}`, {
         method: 'DELETE',
         headers: {
           'Authorization': `Bearer ${token}`,
@@ -163,11 +170,11 @@ class JournalService {
       });
 
       if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.error || 'Failed to delete journal entry');
+        const error = await response.json().catch(() => ({ error: ERROR_MESSAGES.NETWORK_ERROR }));
+        throw new Error(error.error || ERROR_MESSAGES.NETWORK_ERROR);
       }
     } catch (error) {
-      console.error('Error deleting journal entry:', error);
+      Logger.error('Error deleting journal entry', error);
       throw error;
     }
   }

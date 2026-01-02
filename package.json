@@ -1,5 +1,5 @@
 {
-  "name": "journal-app",
+  "name": "clarity",
   "version": "1.0.0",
   "main": "index.ts",
   "scripts": {
@@ -19,6 +19,7 @@
     "expo": "~54.0.20",
     "expo-av": "^16.0.7",
     "expo-camera": "~17.0.8",
+    "expo-constants": "~17.0.3",
     "expo-haptics": "~15.0.7",
     "expo-linear-gradient": "^15.0.7",
     "expo-status-bar": "~3.0.8",
